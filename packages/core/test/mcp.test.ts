@@ -1884,6 +1884,23 @@ test("isolates nested configured MCP mutations and reconciles them", async () =>
   )
 })
 
+testEffect(
+  resourceMcpLayer(
+    new ConfigMCP.Local({
+      type: "local",
+      command: [process.execPath, path.join(import.meta.dir, "fixture/mcp-unresponsive.ts")],
+      timeout: new ConfigMCP.Timeout({ startup: 50 }),
+    }),
+  ),
+).live("bounds the whole MCP connect by the startup timeout", () =>
+  Effect.gen(function* () {
+    const service = yield* Mcp.Service
+    const status = yield* settled(service)
+    expect(status).toMatchObject({ status: "failed" })
+    expect(status).toMatchObject({ error: expect.stringContaining("did not start within 50ms") })
+  }),
+)
+
 testEffect(Layer.empty).live("batches MCP transforms without connecting intermediate configurations", () =>
   Effect.gen(function* () {
     const server = yield* resourceServer()

@@ -18,6 +18,7 @@ import { EffectFlock } from "@opencode/util/effect-flock"
 import { Heap } from "./heap"
 import { CpuProfile } from "./cpu-profile"
 import { ShutdownDeadline } from "./shutdown-deadline"
+import { ExitLog } from "./exit-log"
 
 ensurePluginRuntime()
 
@@ -87,6 +88,7 @@ Effect.gen(function* () {
   yield* Heap.listen
   yield* CpuProfile.listen
   yield* ShutdownDeadline.install()
+  ExitLog.install()
   const runFork = Effect.runForkWith(yield* Effect.context<never>())
   const uncaughtException = (cause: Error, origin: "uncaughtException" | "unhandledRejection") => {
     runFork(Effect.logError("uncaught exception", { cause, origin }))

@@ -458,9 +458,10 @@ export const layer = (options?: Options) =>
           entry.scope = scope
           const authProvider = yield* connectProvider(entry)
           const { McpClient } = yield* Effect.promise(() => import("./client.js"))
+          const startup = McpClient.startupTimeout(entry.config.timeout)
           // List tools as part of connect so a failure here marks the server failed rather than
           // leaving it connected with a silently empty tool list and no path to recover.
-          const load = McpClient.connect(
+          const connect = McpClient.connect(
             name,
             entry.config,
             location.directory,
@@ -468,14 +469,29 @@ export const layer = (options?: Options) =>
             elicitation,
             options?.clientInfo,
           ).pipe(
-            Effect.flatMap((connection) => connection.tools().pipe(Effect.map((tools) => ({ connection, tools })))),
+            // Startup bounds the whole connect, not only the initialize handshake the SDK already
+            // bounds: waiting behind another location on a shared endpoint, OAuth discovery and
+            // transport setup can otherwise stay silent for minutes.
+            Effect.timeoutOrElse({
+              duration: startup,
+              orElse: () =>
+                Effect.fail(
+                  new McpClient.ConnectError({
+                    server: name,
+                    message: `MCP server "${name}" did not start within ${startup}ms`,
+                  }),
+                ),
+            }),
             // A stdio server is spawned on this location's execution plane, not the host's.
             Effect.provideService(Environment.Service, environment),
             Scope.provide(scope),
           )
           const result = yield* (
-            entry.config.type === "remote" ? endpointLoads.withLock(entry.config.url)(load) : load
-          ).pipe(Effect.exit)
+            entry.config.type === "remote" ? endpointLoads.withLock(entry.config.url)(connect) : connect
+          ).pipe(
+            Effect.flatMap((connection) => connection.tools().pipe(Effect.map((tools) => ({ connection, tools })))),
+            Effect.exit,
+          )
           if (Exit.isSuccess(result)) {
             entry.client = result.value.connection
             entry.tools = result.value.tools.map((tool) => toTool(name, entry, tool))

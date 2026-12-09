@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Formatter, Logger, Option, Schedule, Stream, type LogLevel } from "effect"
+import { appendFileSync } from "node:fs"
 import path from "path"
 import { Global } from "../global.js"
 import { runID } from "./shared.js"
@@ -59,6 +60,27 @@ function format(input: unknown) {
 export function file(local = true, channel = "local") {
   if (!local) return path.join(Global.Path.log, "opencode.log")
   return path.join(Global.Path.log, `opencode-${channel.replace(/[^a-zA-Z0-9._-]/g, "-")}.log`)
+}
+
+/**
+ * Appends one formatted line synchronously. The Effect logger batches writes, so a line logged
+ * from a process exit handler would never reach disk; this bypasses the queue instead.
+ */
+export function appendSync(target: string, message: string, fields: Record<string, unknown> = {}) {
+  const line = [
+    ["timestamp", new Date().toISOString()],
+    ["level", "INFO"],
+    ["run", runID()],
+    ["message", message],
+    ...Object.entries(fields),
+  ]
+    .map(([key, value]) => `${key}=${format(value)}`)
+    .join(" ")
+  try {
+    appendFileSync(target, line + "\n")
+  } catch {
+    // Best effort: an unwritable log directory must not change how the process exits.
+  }
 }
 
 export function fileLogger(target = file(), id: string = runID()) {

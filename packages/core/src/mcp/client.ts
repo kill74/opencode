@@ -80,6 +80,11 @@ export class ConnectError extends Schema.TaggedError<ConnectError>()("MCP.Connec
   message: Schema.String,
 }) {}
 
+/** Deadline for establishing a connection, shared by every step that runs before the server is usable. */
+export function startupTimeout(timeout?: { readonly startup?: number }) {
+  return timeout?.startup ?? DEFAULT_STARTUP_TIMEOUT
+}
+
 /** A legacy Streamable HTTP server no longer recognizes this connection's session; the lifecycle reconnects. */
 export class SessionExpiredError extends Schema.TaggedError<SessionExpiredError>()("MCP.SessionExpiredError", {
   server: Schema.String,
@@ -265,8 +270,10 @@ export const connect = Effect.fnUntraced(function* (
       onmessage?.(message, extra)
     }
 
+    // The SDK has no connect-level timeout: the startup deadline is applied by the caller that
+    // owns the whole connect (see startServer), and individual requests keep their own timeouts.
     yield* Effect.tryPromise({
-      try: (signal) => client.connect(transport, { timeout: timeout?.startup ?? DEFAULT_STARTUP_TIMEOUT, signal }),
+      try: () => client.connect(transport),
       catch: (error) => error,
     }).pipe(Effect.onError(() => Effect.promise(() => transport.close()).pipe(Effect.ignore)))
     return client
